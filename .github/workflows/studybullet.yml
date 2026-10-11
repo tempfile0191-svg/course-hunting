@@ -1,0 +1,61 @@
+name: StudyBullet to Udemy (every 5 hours)
+
+on:
+  schedule:
+    # GitHub cron runs in UTC. "0 */5 * * *" = 00:00, 05:00, 10:00, 15:00, 20:00 UTC
+    # (= 06:00, 11:00, 16:00, 21:00, 02:00 Asia/Dhaka)
+    - cron: "0 */5 * * *"
+  workflow_dispatch:  # lets you start a run manually from the Actions tab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studybullet-workflow
+  cancel-in-progress: false  # never run two copies at the same time
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Run workflow
+        env:
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: python -u run_workflow.py
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studybullet-results-${{ github.run_number }}
+          path: runs/*.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Notify on failure
+        if: failure()
+        env:
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          curl -s -m 30 "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHAT_ID}" \
+            --data-urlencode "text=⚠️ StudyBullet workflow failed. Check the run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            > /dev/null || true
