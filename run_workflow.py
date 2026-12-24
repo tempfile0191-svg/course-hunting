@@ -64,7 +64,15 @@ def tg_send(text):
 
 
 async def collect_course_links(page):
-    await page.goto(HOME, wait_until="domcontentloaded", timeout=90000)
+    for attempt in (1, 2):
+        try:
+            await page.goto(HOME, wait_until="domcontentloaded", timeout=90000)
+            break
+        except Exception as e:
+            if attempt == 2:
+                raise
+            log("homepage load failed, retrying once in 10s:", str(e)[:200])
+            await page.wait_for_timeout(10000)
     await page.wait_for_timeout(3000)
     return await page.evaluate(
         """() => {
